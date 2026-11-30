@@ -530,6 +530,21 @@ const useStore = create(
         })
       },
 
+      // Store the shared base dinner; the standard planner resolves each person's portion.
+      applyDinnerIdea(weekKey, days, recipe) {
+        set(s => {
+          const reusable = s.customCombos.find(c => c.quickDinner && c.name === recipe.name &&
+            !s.deletedCombos.includes('custom-' + c.id) && !s.comboOverrides['custom-' + c.id] &&
+            c.scalableMax === recipe.scalableMax && JSON.stringify(c.items) === JSON.stringify(recipe.items) &&
+            JSON.stringify(c.recipeSteps) === JSON.stringify(recipe.recipeSteps))
+          const id = reusable?.id ?? 'dinner-' + crypto.randomUUID()
+          const week = { ...(s.weekPlan[weekKey] ?? {}) }
+          for (const dk of days) week[dk + '-cena'] = { type: 'desayuno', recipeKey: 'custom-' + id }
+          return { customCombos: reusable ? s.customCombos : [...s.customCombos, { ...recipe, meals: ['cena'], quickDinner: true, id }],
+            weekPlan: { ...s.weekPlan, [weekKey]: week } }
+        })
+      },
+
       // Commit generated servings and selected breakfast slots in one persisted write.
       applyBreakfastIdea(weekKey, days, recipes, activeIds) {
         set(s => {

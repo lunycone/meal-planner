@@ -7,7 +7,7 @@ import Segmented from '../ui/Segmented'
 import { MEAL_LABEL, MEAL_STYLE, PCOS_STYLE, DAY_LONG, DAY_KEYS, fmtMoney, activeProfilesOn } from '../../lib/mealplan'
 import { batchSessions, freeDayKeys, rangeLabel, sessionOfDay } from '../../lib/batchConfig'
 import { defaultScope, buildSelection, scopeDays } from '../../lib/planActions'
-import BreakfastIdeas from './BreakfastIdeas'
+import MealIdeas from './MealIdeas'
 import { stockAvailable } from '../../lib/needs'
 import { hasWholeLegumes } from '../../lib/tags'
 
@@ -19,6 +19,7 @@ export default function DishPicker({ weekKey, weekData, dayKey, date, mealType, 
   const profiles  = useStore(s => s.profiles)
   const setMealSlots = useStore(s => s.setMealSlots)
   const applyBreakfastIdea = useStore(s => s.applyBreakfastIdea)
+  const applyDinnerIdea = useStore(s => s.applyDinnerIdea)
   const stock = useStore(s => s.stock)
   const [ideasOpen, setIdeasOpen] = useState(false)
   const [generated, setGenerated] = useState(null)
@@ -48,7 +49,7 @@ export default function DishPicker({ weekKey, weekData, dayKey, date, mealType, 
   }, [allCombos, allIng, mealType, q, sort, onlyGreen])
 
   const generationArgs = {
-    allIng, allCombos, persons: people.filter(p => who === 'all' || p.id === who),
+    allIng, allCombos, mealType, dayKey, persons: people.filter(p => who === 'all' || p.id === who),
     days: scopeDays(scope, dayKey), week: weekData, onlyGreen,
     stock: stockAvailable(stock, allIng, date ?? new Date()), seed: 19,
   }
@@ -58,6 +59,17 @@ export default function DishPicker({ weekKey, weekData, dayKey, date, mealType, 
   const sel = idea ? idea.recipes[previewId] : ideasOpen ? null : selKey ? allCombos[selKey] : null
   const canApply = !!sel && (mealType !== 'cena' || !hasWholeLegumes(sel, allIng))
   const selAgg = sel ? comboAgg(sel, allIng, {}, {}, optionals) : null
+  const detailItems = useMemo(() => {
+    const items = sel?.items ?? []
+    if (!idea || mealType !== 'cena') return items
+    // The planner may append extra EVOO. Show one cooking quantity per ingredient.
+    const merged = new Map()
+    for (const { k, p } of items) {
+      if (!merged.has(k)) merged.set(k, { k, p: { ...p } })
+      else for (const [unit, amount] of Object.entries(p)) merged.get(k).p[unit] = (merged.get(k).p[unit] ?? 0) + amount
+    }
+    return [...merged.values()]
+  }, [sel, idea, mealType])
   const st = MEAL_STYLE[mealType]
   useStore(s => s.batchSettings) // repintar si cambian los días de batch
   const si = sessionOfDay(dayKey)
@@ -74,7 +86,8 @@ export default function DishPicker({ weekKey, weekData, dayKey, date, mealType, 
   function confirm() {
     if (!canApply) return
     if (idea) {
-      applyBreakfastIdea(weekKey, scopeDays(scope, dayKey), idea.recipes, people.map(p => p.id))
+      if (mealType === 'cena') applyDinnerIdea(weekKey, scopeDays(scope, dayKey), idea.recipe)
+      else applyBreakfastIdea(weekKey, scopeDays(scope, dayKey), idea.recipes, people.map(p => p.id))
       onDone?.()
       onClose()
       return
@@ -87,7 +100,7 @@ export default function DishPicker({ weekKey, weekData, dayKey, date, mealType, 
 
   return (
     <Overlay onClose={onClose}>
-      <div className="mp-sheet dp-sheet" style={{ maxWidth: 920, height: 'min(760px, calc(100vh - 48px))' }} onClick={e => e.stopPropagation()} role="dialog" aria-label={`Choose ${MEAL_LABEL[mealType].toLowerCase()}`}>
+      <div className={`mp-sheet dp-sheet${ideasOpen ? ' dp-ideas' : ''}`} style={{ maxWidth: 920, height: 'min(760px, calc(100vh - 48px))' }} onClick={e => e.stopPropagation()} role="dialog" aria-label={`Choose ${MEAL_LABEL[mealType].toLowerCase()}`}>
         <div className="mp-sheet-head">
           <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
             <span className="mp-bubble" style={{ width: 42, height: 42, background: st.tint, color: st.color, boxShadow: `inset 0 1px 0 #fff, 0 6px 16px ${st.glow}` }}><Icon name={MEAL_ICON[mealType]} size={20} /></span>
@@ -101,8 +114,8 @@ export default function DishPicker({ weekKey, weekData, dayKey, date, mealType, 
 
         <div className="dp-grid" style={{ flex: 1, minHeight: 0, display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 340px', gap: 16, padding: '0 24px 16px' }}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10, minHeight: 0 }}>
-            {mealType === 'desayuno' && <button type="button" className="mp-btn mp-btn-glass" aria-pressed={ideasOpen} onClick={() => { setIdeasOpen(v => !v); setGenerated(null); setOptionals([]) }}>
-              <Icon name={ideasOpen ? 'left' : 'sparkle'} size={14} />{ideasOpen ? 'Back to my dishes' : 'Generate breakfast ideas'}
+            {(mealType === 'desayuno' || mealType === 'cena') && <button type="button" className="mp-btn mp-btn-glass" aria-pressed={ideasOpen} onClick={() => { setIdeasOpen(v => !v); setGenerated(null); setOptionals([]) }}>
+              <Icon name={ideasOpen ? 'left' : 'sparkle'} size={14} />{ideasOpen ? 'Back to my dishes' : mealType === 'cena' ? 'Quick dinner ideas' : 'Generate breakfast ideas'}
             </button>}
             {!ideasOpen && <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
               <label className="mp-search" style={{ flex: 1, minWidth: 180 }}>
@@ -119,7 +132,7 @@ export default function DishPicker({ weekKey, weekData, dayKey, date, mealType, 
                 <span className="mp-dot" style={{ background: PCOS_STYLE.green.color }} />PCOS low only ({pcosPerson.name})
               </button>
             )}
-            {ideasOpen ? <BreakfastIdeas args={generationArgs} selected={idea?.id} onPick={picked => { setGenerated({ idea: picked, contextKey }); setOptionals([]) }} /> : <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 4, paddingRight: 4 }}>
+            {ideasOpen ? <MealIdeas args={generationArgs} selected={idea?.id} onPick={picked => { setGenerated({ idea: picked, contextKey }); setOptionals([]) }} /> : <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 4, paddingRight: 4 }}>
               {dishes.length === 0 && <div className="mp-empty">No dishes match that filter.</div>}
               {dishes.map(d => {
                 const on = d.key === selKey
@@ -152,9 +165,9 @@ export default function DishPicker({ weekKey, weekData, dayKey, date, mealType, 
                     </div>
                   ))}
                 </div>
-                <span className="mp-muted" style={{ fontSize: 11.5 }}>{idea ? 'One breakfast portion for the selected person. Repeated on each selected day.' : 'Base recipe. Lunch and dinner are then adjusted to each person.'}</span>
+                <span className="mp-muted" style={{ fontSize: 11.5 }}>{idea ? (mealType === 'cena' ? `Dinner portion for ${dayName}. Quantities adjust separately on each selected day. Use the listed quantities; extra EVOO can be served as a drizzle.` : 'One breakfast portion for the selected person. Repeated on each selected day.') : 'Base recipe. Lunch and dinner are then adjusted to each person.'}</span>
                 <div style={{ display: 'flex', flexDirection: 'column' }}>
-                  {(sel.items ?? []).map((it, i) => (
+                  {detailItems.map((it, i) => (
                     <div key={i} style={{ display: 'flex', justifyContent: 'space-between', gap: 10, padding: '7px 0', borderTop: i ? '1px solid var(--c-line)' : 0, fontSize: 13 }}>
                       <span>{allIng[it.k]?.name ?? it.k}</span>
                       <span className="mp-muted mp-num" style={{ flexShrink: 0 }}>{fmtPortion(it.p)}{ingKcal(it.k, it.p, allIng) > 0 ? ` · ${Math.round(ingKcal(it.k, it.p, allIng))} kcal` : ''}</span>
