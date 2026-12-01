@@ -1,3 +1,4 @@
+import { trustedSignature } from '../../lib/trustedMeals'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import useStore, { selectAllIng, selectAllCombos } from '../../store/useStore'
 import {
@@ -92,6 +93,9 @@ export default function PlatoSheet({ comboKey = null, onClose }) {
   const updateCustomCombo  = useStore(s => s.updateCustomCombo)
   const removeCustomCombo  = useStore(s => s.removeCustomCombo)
 
+  const trusted = useStore(s => s.trustedMeals ?? {})
+  const trustMeal = useStore(s => s.trustMeal)
+  const untrustMeal = useStore(s => s.untrustMeal)
   const combo = comboKey ? allCombos[comboKey] : null
   const isNew = !combo
   const initial = useMemo(() => ({
@@ -196,6 +200,7 @@ export default function PlatoSheet({ comboKey = null, onClose }) {
               <Icon name={lead ? MEAL_ICON[lead] : 'plate'} size={21} />
             </span>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10, minWidth: 0, flex: 1 }}>
+              {!isNew && !dirty && <button type="button" className="mp-btn mp-btn-glass" onClick={() => trusted[comboKey]?.signature === trustedSignature(combo) ? untrustMeal(comboKey) : trustMeal(comboKey, combo)}>{trusted[comboKey]?.signature === trustedSignature(combo) ? '✓ Trusted · remove' : 'We like this · save to Trusted'}</button>}
               <input ref={titleRef} className="pl-title" value={draft.name} placeholder="Dish name"
                 aria-label="Dish name" onChange={e => setDraft(d => ({ ...d, name: e.target.value }))} />
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>

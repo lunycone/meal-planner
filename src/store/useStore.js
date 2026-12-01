@@ -1,3 +1,4 @@
+import { trustedSignature } from '../lib/trustedMeals'
 import { DEFAULT_BAKING_SETTINGS, bakingSettings } from '../engine/baking'
 import { DEFAULT_BATCH, normalizeBatch, applyBatchSettings } from '../lib/batchConfig'
 import { withEstimatedNutrition } from '../data/nutritionRef'
@@ -623,6 +624,13 @@ const useStore = create(
       // como comprado entra el paquete entero (stockLog guarda cuánto, para
       // poder desmarcarlo); al marcar el batch como cocinado se descuenta lo
       // de lunes a viernes (cookedBatches, reversible).
+      trustedMeals: {},
+      trustMeal(key, combo) {
+        set(s => ({ trustedMeals: { ...s.trustedMeals, [key]: { signature: trustedSignature(combo), savedAt: new Date().toISOString() } } }))
+      },
+      untrustMeal(key) {
+        set(s => { const trustedMeals = { ...s.trustedMeals }; delete trustedMeals[key]; return { trustedMeals } })
+      },
       stock:         {},   // { ingKey: { amount, addedAt } }
       stockLog:      {},   // { checksKey: { ingKey: amount } }
       cookedBatches: {},   // { weekKey: { ingKey: amount } }
@@ -816,6 +824,7 @@ const useStore = create(
         shopChecks:          s.shopChecks,
         pantry:              s.pantry,
         stock:               s.stock,
+        trustedMeals:        s.trustedMeals,
         stockLog:            s.stockLog,
         cookedBatches:       s.cookedBatches,
         batchTups:           s.batchTups,
