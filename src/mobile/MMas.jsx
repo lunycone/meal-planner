@@ -1,3 +1,4 @@
+import TrustedMealsTab from '../components/tabs/TrustedMealsTab'
 import { useState } from 'react'
 import useStore, { selectAllIng, selectAllCombos } from '../store/useStore'
 import Icon from '../components/ui/Icon'
@@ -26,16 +27,17 @@ export default function MMas({ unseen, onIdeas, sub, onSub, onBack, onLogout }) 
   const [settings, setSettings] = useState(false)
   useStore(s => s.batchSettings)
 
-  if (sub === 'platos' || sub === 'ingredientes' || sub === 'pantry') {
+  if (sub === 'trusted' || sub === 'platos' || sub === 'ingredientes' || sub === 'pantry') {
     return (
       <div className="m-page m-sub">
         <button type="button" className="m-back" onClick={onBack}><Icon name="left" size={14} stroke={2.6} />More</button>
-        {sub === 'platos' ? <PlatosTab /> : sub === 'pantry' ? <PantryTab /> : <IngredientesTab />}
+        {sub === 'trusted' ? <TrustedMealsTab /> : sub === 'platos' ? <PlatosTab /> : sub === 'pantry' ? <PantryTab /> : <IngredientesTab />}
       </div>
     )
   }
 
   const rows = [
+    { l: 'Trusted meals', icon: 'plate', c: '#2F9E5B', tint: 'rgba(47,158,91,0.14)', go: () => onSub('trusted') },
     { l: 'Dishes', v: Object.keys(allCombos).length, icon: 'plate', c: '#2585BC', tint: 'rgba(46,155,214,0.15)', go: () => onSub('platos') },
     { l: 'Pantry', v: stockCount || '', icon: 'home', c: '#B7791F', tint: 'rgba(224,162,27,0.16)', go: () => onSub('pantry') },
     { l: 'Ingredients', v: Object.keys(allIng).length, icon: 'leaf', c: '#2F9E5B', tint: 'rgba(47,158,91,0.14)', go: () => onSub('ingredientes') },
