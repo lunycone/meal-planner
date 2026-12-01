@@ -29,7 +29,8 @@ export default function MealIdeas({ args, selected, onPick }) {
     }
     return () => { active = false; worker?.terminate(); clearTimeout(timer) }
   }, [key, retry, dinner])
-  const cards = diverseBreakfasts(result.ideas, seen)
+  // Dinner variety must not promote a more expensive family over cheaper options.
+  const cards = dinner ? result.ideas.filter(idea => !seen.includes(idea.id)).slice(0, 3) : diverseBreakfasts(result.ideas, seen)
   const more = result.ideas.some(r => !seen.includes(r.id) && !cards.some(c => c.id === r.id))
   return <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 10 }} aria-live="polite">
     <p className="mp-muted" style={{ margin: 0, fontSize: 12, flexShrink: 0 }}>{dinner ? 'About 15 minutes or less for 1–2 people, including prep. Larger groups may need extra pans and time. Same dinner for everyone, portions adjusted to the selected day.' : 'Different preparations, portions for your selection, and a check against the meals already planned. Review any notes before applying.'}</p>

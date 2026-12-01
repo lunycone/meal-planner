@@ -115,5 +115,5 @@ export function quickDinnerIdeas({ allIng, allCombos, persons, days, dayKey, wee
       reason: reason + (candidate.prerequisite ? ' ' + candidate.prerequisite : ''),
       cost: persons.reduce((sum, p) => sum + comboAgg(recipes[p.id], allIng).cost, 0) })
   }
-  return results.sort((a, b) => a.issues - b.issues || a.repeats - b.repeats || b.coverage - a.coverage || Number(!!a.prerequisite) - Number(!!b.prerequisite) || a.minutes - b.minutes || a.unpriced.length - b.unpriced.length || a.cost - b.cost)
+  return results.sort((a, b) => a.issues - b.issues || a.unpriced.length - b.unpriced.length || a.cost - b.cost || b.coverage - a.coverage || a.repeats - b.repeats || a.minutes - b.minutes)
 }
