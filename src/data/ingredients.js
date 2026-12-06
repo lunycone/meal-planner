@@ -3,7 +3,10 @@
 // Campos kcal:   kc (kcal/100g) · kcu (kcal/ud) · kcml (kcal/ml) · kcs (kcal/plato) · kcf
 // NOTA: legumbres/arroz/pasta en PESO SECO → kcal en seco.
 
+import { BREAKFAST_INGREDIENTS } from './quickBreakfasts'
+
 export const ING = {
+  ...BREAKFAST_INGREDIENTS,
   // BASES
   potato:          { name: 'Potato',              cat: 'base',     per100: 0.093, kc: 77, carb: 17.5,  prot: 2,   fat: 0.1, fib: 2.2, fibSol: 1.0, gi: 80, pack: '50 lb · $21.19',         per: '200g → $0.19' },
   rice:           { cookYield: 2.8, name: 'Rice',               cat: 'base',     per100: 0.18,  kc: 360, carb: 79, prot: 7,   fat: 0.7, fib: 0.4, fibSol: 0.1, gi: 73, pack: '20 kg · $36.69',         per: '75g dry → $0.14' },
@@ -21,6 +24,9 @@ export const ING = {
   'chickpea-flour': { name: 'Chickpea flour (Ambrosia)', cat: 'base', per100: 0.428, kc: 387, carb: 58, prot: 22, fat: 7, fib: 11, fibSol: 1.5, gi: 35, pack: '908g · $3.89', per: '60g → $0.26 · 232 kcal · GI~35' },
   'masa-harina':   { name: 'Masa harina, nixtamalized (Maseca)', cat: 'base', per100: 0.500, kc: 363, carb: 76, prot: 10, fat: 4, fib: 7, fibSol: 1.0, gi: 52, pack: '2kg · $9.99', per: '55g → $0.28 · 200 kcal · GI~52' },
   sugar:          { name: 'Sugar',              cat: 'base',     per100: 0.15,  kc: 400, carb: 100, prot: 0,   fat: 0,   fib: 0,   pack: 'estimate',                per: '15g → $0.02', est: true },
+  'organic-white-sugar': { name: 'Organic white sugar', cat: 'base', kc: 400, carb: 100, prot: 0, fat: 0, fib: 0, organic: true },
+  'coconut-sugar': { name: 'Coconut sugar', cat: 'base', kc: 400, carb: 100, prot: 0, fat: 0, fib: 0, est: true },
+  'baking-powder': { name: 'Baking powder', cat: 'otro', kc: 53, carb: 28, prot: 0, fat: 0, fib: 0, est: true },
 
   // LEGUMBRES (peso seco) — precios actualizados jun 2026
   'red-lentils':  { cookYield: 2.5, name: 'Red lentils',    cat: 'legumbre', per100: 0.220, kc: 340, carb: 60, prot: 24,  fat: 1,   fib: 7.9, fibSol: 1.0, brand: 'Divya Red Split Lentils',          store: 'Food Basics', pack: '1.81 kg · $3.98', per: '80g dry → $0.18' },

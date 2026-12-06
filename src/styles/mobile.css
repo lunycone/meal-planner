@@ -197,6 +197,7 @@
   .dp-grid { grid-template-columns: minmax(0, 1fr) !important; padding: 0 18px 12px !important; overflow-y: auto; }
   .dp-sheet { height: calc(100dvh - 40px) !important; }
   .dp-grid > div:last-child { max-height: 150px; padding: 12px !important; }
+  .dp-ideas .dp-grid > div:last-child { max-height: 40dvh; }
   .pl-sheet, .ig-sheet { height: calc(100dvh - 40px) !important; }
   .pl-body, .ig-body { padding: 0 18px 12px; }
   .ig-grid2, .ig-grid3 { grid-template-columns: minmax(0, 1fr); }

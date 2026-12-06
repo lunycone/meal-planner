@@ -1,3 +1,4 @@
+import TrustedMealsTab from './components/tabs/TrustedMealsTab'
 import { useState, useEffect, useMemo } from 'react'
 import useStore, { selectAllIng, selectAllCombos } from './store/useStore'
 import { supabase }        from './store/storage'
@@ -20,6 +21,7 @@ import { warmSnackWorker } from './lib/useSnackWeeks'
 import { PERSON_COLOR, activeProfilesOn } from './lib/mealplan'
 
 const TABS = [
+  { value: 'trusted', label: 'Trusted meals', Component: TrustedMealsTab },
   { value: 'home',         label: 'Today',        Component: HomeView },
   { value: 'planificador', label: 'Planner',      Component: PlannerView },
   { value: 'compra',       label: 'Shopping',     Component: ShoppingListTab },

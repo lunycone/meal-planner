@@ -36,10 +36,11 @@ import {
 } from './calc'
 import { SOLUBLE_FIBER_DAILY_MIN, VEG_DAILY_MIN, DIGESTIVE_MAX_PER_DAY, dishVegGrams } from './weekRules'
 import { DAY_KEYS, dayForPerson, dayTotals } from '../lib/mealplan'
-import { hasPasta, starchFamily, tagsOf } from '../lib/tags'
+import { hasPasta, hasWholeLegumes, starchFamily, tagsOf } from '../lib/tags'
 import { aggregateIngredients, needAmount, packPlan } from '../lib/needs'
 import { packOf, fmtAmount } from '../lib/packs'
 import { composeDishes, isGenerated, GEN_PREFIX } from './composeDishes'
+import { batchLunchDishes, isBatchLunchDish, isBatchLunchSource } from './batchLunchDishes'
 import { cuisineDishes } from './cuisines'
 import { rangeLabel } from '../lib/batchConfig'
 import { smartSnackCandidates } from './snackGen'
@@ -48,6 +49,7 @@ export const PRIORITIES = ['price', 'protein', 'veg']
 export const PLAN_DAYS = [0, 1, 2, 3, 4] // por defecto lunes–viernes; los de verdad vienen de Ajustes (ctx.days)
 const EXCLUDE_KEYS = new Set(['b-gentle-shake-bad-stomach-day', 'm-sourdough-toast-with-boiled-apple-and-honey-binding']) // para días malos de estómago
 const TOP_PAIRS = 60
+const INGREDIENT_DISH_LIMIT = 200
 const SNACK_VARIETY_SLACK = 4   // how much worse (in «dollars» of score) an option may get to show a different snack
 
 // Pesos de la puntuación, en dólares equivalentes.
@@ -95,7 +97,7 @@ function dishStats(key, combo, allIng, seed) {
     key, name: combo.name, fam: isGenerated(key) ? famOfKey(key) : familyOf(combo.name), kcal: a.kcal, cost: a.cost * n, prot: a.prot ?? 0, fat: a.fat ?? 0,
     sol: comboFibSol(combo, allIng), veg: dishVegGrams(combo, allIng), bases: basesOf(combo, allIng),
     gos: dishHasGOS(combo, allIng) ? 1 : 0, all: dishHasAllium(combo, allIng) ? 1 : 0, ins: dishHasInsolubleFiber(combo, allIng) ? 1 : 0,
-    red: dishHasTag(combo, 'red-meat', allIng), pasta: hasPasta(combo, allIng),
+    red: dishHasTag(combo, 'red-meat', allIng), pasta: hasPasta(combo, allIng), wholeLegumes: hasWholeLegumes(combo, allIng),
     pcosB: pcosCarbLevel(combo, allIng, 'desayuno'), pcosD: pcosCarbLevel(combo, allIng, 'cena'),
     starch: cap.key,
     missingStarchGI: !!cap.key && allIng[cap.key]?.gi == null,
@@ -112,14 +114,18 @@ function pools(allCombos, allIng, people, ctx) {
   const withSnacks = ctx.snackPool ? { ...allCombos, ...ctx.snackPool.combos } : allCombos
   const st = k => (stat[k] ??= dishStats(k, withSnacks[k], allIng, ctx.seed))
   const of = slot => all.filter(([k, c]) => (c.meals ?? []).includes(slot) && !ctx.exclude.has(k)).map(([k]) => st(k))
-  // Por ingredientes: comida y cena solo de los platos compuestos.
-  const main = slot => ctx.poolKeys ? of(slot).filter(d => ctx.poolKeys.has(d.key)) : of(slot)
+  const main = slot => {
+    const list = of(slot)
+    if (!ctx.poolKeys || (isBatchLunchSource(ctx.source) && slot === 'cena')) return list
+    return list.filter(d => ctx.poolKeys.has(d.key))
+  }
   const lock = (list, k) => k && withSnacks[k] ? [st(k)] : list
   // «New ideas»: lo ya enseñado como comida no vuelve como comida (ni en
   // variante) mientras queden alternativas de sobra; igual con la cena.
   const fresh = (list, seen) => { const f = list.filter(d => !seen.has(d.fam)); return f.length >= 6 ? f : list }
   const L = lock(fresh(main('comida'), ctx.shownL), ctx.locks.L)
-  const D = lock(fresh(main('cena').filter(d => !d.red), ctx.shownD), ctx.locks.D).filter(d => !d.red) // cena sin carne roja
+  const canDine = d => !d.red && !d.pasta && !d.wholeLegumes && !isBatchLunchDish(d.key)
+  const D = lock(fresh(main('cena').filter(canDine), ctx.shownD), ctx.locks.D).filter(canDine)
   const B = of('desayuno'), S = of('merienda')
   const per = {}
   for (const p of people) {
@@ -272,7 +278,7 @@ export function planToSlots(plan, people, allCombos, days = PLAN_DAYS) {
 // ── Fase 2: motor real ──────────────────────────────────────────────────────
 function listDays(ix) { return rangeLabel(ix) }
 
-export function evaluatePlan(plan, people, allIng, allCombos, ctx) {
+export function evaluatePlan(plan, people, allIng, allCombos, ctx, { includePacks = true } = {}) {
   const days = ctx.days ?? PLAN_DAYS
   const slots = planToSlots(plan, people, allCombos, days)
   let cost = 0, score = 0
@@ -345,9 +351,6 @@ export function evaluatePlan(plan, people, allIng, allCombos, ctx) {
     score -= W.pref * prefOf(ctx.prefs, k)
   }
 
-  const pk = packScore(slots, people, allIng, allCombos, ctx.stock ?? {}, days)
-  score += W.waste * pk.waste
-
   const warnings = []
   const group = (list, text) => {
     const byP = {}
@@ -368,7 +371,13 @@ export function evaluatePlan(plan, people, allIng, allCombos, ctx) {
   if (base) warnings.push(`Lunch and dinner share the same base (${base})`)
   if (dishHasTag(dc, 'red-meat', allIng)) warnings.push('Red meat at dinner')
 
-  return { plan, slots, days, daily, violations, uncertainty, cost, weekCost: cost * 7 / days.length, score, perPerson, warnings, packs: pk }
+  const result = { plan, slots, days, daily, violations, uncertainty, cost, weekCost: cost * 7 / days.length, score, perPerson, warnings }
+  return includePacks ? withPackScore(result, people, allIng, allCombos, ctx.stock) : result
+}
+
+function withPackScore(result, people, allIng, allCombos, stock = {}) {
+  const packs = packScore(result.slots, people, allIng, allCombos, stock, result.days)
+  return { ...result, score: result.score + W.waste * packs.waste, packs }
 }
 
 // Cuánto de la despensa usa esta semana y cuánto de lo fresco se tiraría.
@@ -409,20 +418,26 @@ function compareFit(a, b) {
   return a.violations - b.violations || a.uncertainty - b.uncertainty
 }
 
-function pickDiverse(exact, count, baseOf, locked) {
+function pickDiverse(exact, count, baseOf, locked, lunchFamily = null) {
   const chosen = []
   const usedBases = new Set()
   const usedDinners = new Set()
+  const usedLunches = new Set()
   const remaining = [...exact]
   while (chosen.length < count && remaining.length) {
     const first = remaining[0]
-    const tier = remaining.filter(r => Boolean(r.violations) === Boolean(first.violations) && Boolean(r.uncertainty) === Boolean(first.uncertainty))
+    let tier = remaining.filter(r => Boolean(r.violations) === Boolean(first.violations) && Boolean(r.uncertainty) === Boolean(first.uncertainty))
+    if (lunchFamily) {
+      const newLunches = tier.filter(r => !usedLunches.has(lunchFamily(r.plan.L)))
+      if (newLunches.length) tier = newLunches
+    }
     const next = (!locked.D && tier.find(r => !usedBases.has(baseOf(r.plan.D))))
       || tier.find(r => !usedDinners.has(r.plan.D))
-      || remaining[0]
+      || tier[0]
     chosen.push(next)
     usedBases.add(baseOf(next.plan.D))
     usedDinners.add(next.plan.D)
+    if (lunchFamily) usedLunches.add(lunchFamily(next.plan.L))
     remaining.splice(remaining.indexOf(next), 1)
   }
   return chosen
@@ -453,26 +468,29 @@ function snackPoolFor({ allIng, allCombos, people, priority, source, seed = 0, s
  *       recent [recipeKey] del batch de las 2 semanas anteriores
  *       locks { L, D, B: {pid}, S: {pid} } para cambiar solo un plato
  *       stock { ingKey: amount } despensa disponible (sin lo caducado)
- *       source 'dishes' (catálogo) | 'ingredients' (platos compuestos, ver composeDishes)
+ *       source 'dishes' | 'ingredients' | 'salads' | 'bowls' | 'country' | 'surprise'
  * Devuelve { results: [evaluatePlan…], tried, ms }.
  */
 export function generateSmartWeeks({
   allIng, allCombos, people, priority = 'price', vegMin = VEG_DAILY_MIN, seed = 0,
   shown = [], exclude = [], prefs = {}, recent = [], locks = {}, stock = {}, source = 'dishes', country = null, pairPrefs = {}, days = PLAN_DAYS, count = 3,
-  snackPool = null, snackMode = 'catalog', blockedBase = null, strictRules = false, allPairs = true,
+  snackPool = null, snackMode = 'catalog', blockedBase = null, strictRules = false, allPairs = true, ingredientDishes = null,
 }) {
   const t0 = performance.now()
   // Fuentes de comidas y cenas:
   //   dishes      → el catálogo (y tus platos);
   //   ingredients → platos compuestos de ingredientes (composeDishes);
+  //   salads/bowls → comidas de su familia y cenas del catálogo;
   //   country     → platos compuestos con el perfil de sabor de un país (cuisines.js);
   //   surprise    → compuestos + recetas del mundo, al azar: sin prioridad, con las reglas.
-  // Solo «dishes» usa las comidas y cenas del catálogo; desayunos y meriendas
-  // salen siempre del catálogo.
   let generated = null, poolKeys = null
   if (source === 'ingredients') {
-    generated = composeDishes(allIng, allCombos, { stock, pairPrefs, priority, limit: 200 })
+    generated = ingredientDishes ?? composeDishes(allIng, allCombos, { stock, pairPrefs, priority, limit: INGREDIENT_DISH_LIMIT })
     poolKeys = new Set(Object.keys(generated))
+  } else if (isBatchLunchSource(source)) {
+    const lunches = batchLunchDishes(source, allIng, stock)
+    poolKeys = new Set(Object.keys(lunches))
+    generated = Object.fromEntries(Object.entries(lunches).filter(([key]) => !allCombos[key]))
   } else if (source === 'country') {
     generated = cuisineDishes(allIng, allCombos, { country, stock, pairPrefs })
     poolKeys = new Set(Object.keys(generated))
@@ -510,7 +528,6 @@ export function generateSmartWeeks({
   if (locks.D) ctx.shownFam.delete(fam(locks.D))
   if (!people.length) return { results: [], tried: 0, ms: 0 }
   const P = pools(allCombos, allIng, people, ctx)
-  P.D = P.D.filter(d => !d.pasta)
   if (blockedBase) P.D = P.D.filter(d => (d.dinnerBase ?? 'none') !== blockedBase)
   if (!P.L.length || !P.D.length || people.some(p => !P.per[p.id].B.length || !P.per[p.id].S.length)) return { results: [], tried: 0, ms: 0 }
   // From here on the plan may use the snack recipes, so evaluating it must find them.
@@ -518,12 +535,14 @@ export function generateSmartWeeks({
 
   const byDinner = new Map()
   const order = (a,b) => compareFit(a,b) || a.score-b.score
+  const nonnegativeWaste = Object.values(allIng).every(ing => (packOf(ing)?.price ?? 0) >= 0)
   const personalChoices = people.reduce((n,p) => n * P.per[p.id].B.length * P.per[p.id].S.length, 1)
   const exhaustive = P.L.length * P.D.length * personalChoices <= 3000
   // On small catalogs retain every admissible pair and test its personal meals.
   const { top: pairs, tried } = rankPairs(ctx, P, people, exhaustive || allPairs || strictRules)
   for (const x of pairs) {
     const plan = { L: x.l, D: x.d, B: {}, S: {} }
+    const kept = byDinner.get(x.d) ?? []
     let best
     function visit(index) {
       if (index === people.length) {
@@ -544,11 +563,14 @@ export function generateSmartWeeks({
         plan.B[p.id] = x.choice[p.id].b
         plan.S[p.id] = x.choice[p.id].s
       }
-      best = evaluatePlan(plan, people, allIng, allCombos, ctx)
+      const candidate = evaluatePlan(plan, people, allIng, allCombos, ctx, { includePacks: false })
+      // Pack waste can only add to the score. Skip it when even zero waste
+      // couldn't put this plan ahead of the retained options for this dinner.
+      if (nonnegativeWaste && kept.length >= count && order(candidate, kept[kept.length - 1]) >= 0) continue
+      best = withPackScore(candidate, people, allIng, allCombos, ctx.stock)
     }
     if (!best) continue
     // At most count results with the same dinner can appear in the final selection.
-    const kept = byDinner.get(x.d) ?? []
     if (kept.length < count || order(best,kept[kept.length-1]) < 0) {
       kept.push(best)
       kept.sort(order)
@@ -559,7 +581,7 @@ export function generateSmartWeeks({
   const exact = [...byDinner.values()].flat().sort(order)
   const dinnerBases = new Map(P.D.map(d => [d.key, d.dinnerBase]))
   const eligible = strictRules ? exact.filter(r => !r.violations && !r.uncertainty) : exact
-  const results = pickDiverse(eligible, count, key => dinnerBases.get(key), locks)
+  const results = pickDiverse(eligible, count, key => dinnerBases.get(key), locks, source === 'bowls' ? fam : null)
   // Smart keeps only the best snack per lunch/dinner pair, so options with the same pair would
   // all show the same snack. In options 2 and 3, swap in the best snack not shown yet, as long as
   // the plan does not get much worse (SNACK_VARIETY_SLACK).
@@ -610,9 +632,12 @@ export function generateSmartPlan({ sessions = [PLAN_DAYS], locks = {}, count = 
   const partLocks = i => locks.parts?.[i] ?? {}
   const multi = sessions.length > 1
   const snackPool = snackPoolFor(args)
+  const ingredientDishes = multi && args.source === 'ingredients'
+    ? composeDishes(args.allIng, args.allCombos, { stock: args.stock, pairPrefs: args.pairPrefs, priority: args.priority ?? 'price', limit: INGREDIENT_DISH_LIMIT })
+    : null
   if (args.splitDinners && sessions.length === 2) {
     const run = (days, lock, n, blockedBase) => generateSmartWeeks({
-      ...args, snackPool, days, locks: lock, count: n, blockedBase,
+      ...args, snackPool, ingredientDishes, days, locks: lock, count: n, blockedBase,
     })
     const first = run(sessions[0], partLocks(0), count * 4)
     const candidates = []
@@ -632,21 +657,30 @@ export function generateSmartPlan({ sessions = [PLAN_DAYS], locks = {}, count = 
     }
     candidates.sort((a,b) => compareFit(a,b) || a.score-b.score)
     const results = []
-    const seenBases = new Set(), seenPairs = new Set()
+    const seenBases = new Set(), seenPairs = new Set(), seenLunches = new Set()
+    const lunchFamily = c => famOfKey(c.parts[0].plan.L, args.allCombos)
     while (results.length < count && candidates.length) {
-      const tier = candidates.filter(c => !!c.violations === !!candidates[0].violations && !!c.uncertainty === !!candidates[0].uncertainty)
+      let tier = candidates.filter(c => !!c.violations === !!candidates[0].violations && !!c.uncertainty === !!candidates[0].uncertainty)
+      if (args.source === 'bowls') {
+        const newLunches = tier.filter(c => !seenLunches.has(lunchFamily(c)))
+        if (newLunches.length) tier = newLunches
+      }
       const bases = c => c.parts.map(base).sort().join('|')
       const pair = c => c.parts.map(p => p.plan.D).sort().join('|')
       const pick = tier.find(c => !seenBases.has(bases(c))) || tier.find(c => !seenPairs.has(pair(c))) || tier[0]
       results.push(pick)
       seenBases.add(bases(pick))
       seenPairs.add(pair(pick))
+      if (args.source === 'bowls') seenLunches.add(lunchFamily(pick))
       candidates.splice(candidates.indexOf(pick),1)
     }
     return { results: results.slice(0,count), closest: results.length ? null : closest, tried, ms: Math.round(performance.now()-t0), composed: first.composed, snacks: snackPool?.count ?? 0 }
   }
-  const runs = sessions.map((days, i) => generateSmartWeeks({ ...args, snackPool, snackMode: args.snackMode ?? 'catalog', days, locks: partLocks(i), count: multi ? count * 2 : count }))
-  const fam = (k, r) => familyOf((r.newDishes?.[k] ?? args.allCombos[k])?.name ?? k)
+  const batchLunch = isBatchLunchSource(args.source)
+  // Keep extra candidates so sauce variants of the same lunch don't crowd out other menus.
+  const candidateCount = batchLunch ? count * 3 : multi ? count * 2 : count
+  const runs = sessions.map((days, i) => generateSmartWeeks({ ...args, snackPool, ingredientDishes, snackMode: args.snackMode ?? 'catalog', days, locks: partLocks(i), count: candidateCount }))
+  const fam = (k, r) => batchLunch ? famOfKey(k, args.allCombos) : familyOf((r.newDishes?.[k] ?? args.allCombos[k])?.name ?? k)
   const results = [], seenSets = new Set()
   for (const first of runs[0].results) {
     if (results.length >= count) break

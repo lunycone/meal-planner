@@ -1,3 +1,5 @@
+import { trustedSignature } from '../lib/trustedMeals'
+import { DEFAULT_BAKING_SETTINGS, bakingSettings } from '../engine/baking'
 import { DEFAULT_BATCH, normalizeBatch, applyBatchSettings } from '../lib/batchConfig'
 import { withEstimatedNutrition } from '../data/nutritionRef'
 import { create } from 'zustand'
@@ -5,6 +7,7 @@ import { persist }  from 'zustand/middleware'
 import { ING, CAT_LABELS, CAT_ORDER } from '../data/ingredients'
 import { storeOf as storeOfIng, applyColorOverrides } from '../lib/stores'
 import { COMBO }            from '../data/combos'
+import { isBatchLunchDish } from '../engine/batchLunchDishes'
 import { STORAGE_KEY, createStorageAdapter } from './storage'
 import { migrateWeekKeys } from '../utils/date'
 import { migrateKeysV2 } from './migrateKeys'
@@ -265,6 +268,8 @@ const useStore = create(
       rateSnack(person, key, value) {
         set(s => ({ snackFeedback: { ...s.snackFeedback, [person]: { ...s.snackFeedback?.[person], [key]: value } } }))
       },
+      bakingSettings: DEFAULT_BAKING_SETTINGS,
+      setBakingSetting(key, value) { set(s => ({ bakingSettings: bakingSettings({ ...s.bakingSettings, [key]: value }) })) },
       smartSettings: { dinners: 2, strictRules: false },
       setSmartSetting(key, value) { set(s => ({ smartSettings: { ...s.smartSettings, [key]: value } })) },
       batchSettings: DEFAULT_BATCH,
@@ -526,6 +531,44 @@ const useStore = create(
         })
       },
 
+      // Store the shared base dinner; the standard planner resolves each person's portion.
+      applyDinnerIdea(weekKey, days, recipe) {
+        set(s => {
+          const reusable = s.customCombos.find(c => c.quickDinner && c.name === recipe.name &&
+            !s.deletedCombos.includes('custom-' + c.id) && !s.comboOverrides['custom-' + c.id] &&
+            c.scalableMax === recipe.scalableMax && JSON.stringify(c.items) === JSON.stringify(recipe.items) &&
+            JSON.stringify(c.recipeSteps) === JSON.stringify(recipe.recipeSteps))
+          const id = reusable?.id ?? 'dinner-' + crypto.randomUUID()
+          const week = { ...(s.weekPlan[weekKey] ?? {}) }
+          for (const dk of days) week[dk + '-cena'] = { type: 'desayuno', recipeKey: 'custom-' + id }
+          return { customCombos: reusable ? s.customCombos : [...s.customCombos, { ...recipe, meals: ['cena'], quickDinner: true, id }],
+            weekPlan: { ...s.weekPlan, [weekKey]: week } }
+        })
+      },
+
+      // Commit generated servings and selected breakfast slots in one persisted write.
+      applyBreakfastIdea(weekKey, days, recipes, activeIds) {
+        set(s => {
+          const customCombos = [...s.customCombos], recipeKeys = {}
+          for (const [pid, recipe] of Object.entries(recipes)) {
+            const reusable = customCombos.find(c => c.ownerId === pid && c.name === recipe.name &&
+              !s.deletedCombos.includes('custom-' + c.id) && !s.comboOverrides['custom-' + c.id] &&
+              JSON.stringify(c.items) === JSON.stringify(recipe.items) && JSON.stringify(c.recipeSteps) === JSON.stringify(recipe.recipeSteps))
+            const id = reusable?.id ?? 'breakfast-' + crypto.randomUUID()
+            if (!reusable) customCombos.push({ ...recipe, id })
+            recipeKeys[pid] = 'custom-' + id
+          }
+          const week = { ...(s.weekPlan[weekKey] ?? {}) }
+          for (const dk of days) {
+            const key = dk + '-desayuno', existing = week[key]
+            const byPerson = existing?.byPerson ? { ...existing.byPerson } : Object.fromEntries(activeIds.map(pid => [pid, existing ?? null]))
+            for (const [pid, recipeKey] of Object.entries(recipeKeys)) byPerson[pid] = { type: 'desayuno', recipeKey }
+            week[key] = { byPerson }
+          }
+          return { customCombos, weekPlan: { ...s.weekPlan, [weekKey]: week } }
+        })
+      },
+
       clearMealSlot(weekKey, slotKey) {
         set(s => {
           const week = { ...(s.weekPlan[weekKey] ?? {}) }
@@ -581,6 +624,13 @@ const useStore = create(
       // como comprado entra el paquete entero (stockLog guarda cuánto, para
       // poder desmarcarlo); al marcar el batch como cocinado se descuenta lo
       // de lunes a viernes (cookedBatches, reversible).
+      trustedMeals: {},
+      trustMeal(key, combo) {
+        set(s => ({ trustedMeals: { ...s.trustedMeals, [key]: { signature: trustedSignature(combo), savedAt: new Date().toISOString() } } }))
+      },
+      untrustMeal(key) {
+        set(s => { const trustedMeals = { ...s.trustedMeals }; delete trustedMeals[key]; return { trustedMeals } })
+      },
       stock:         {},   // { ingKey: { amount, addedAt } }
       stockLog:      {},   // { checksKey: { ingKey: amount } }
       cookedBatches: {},   // { weekKey: { ingKey: amount } }
@@ -759,6 +809,7 @@ const useStore = create(
         pairPrefs:           s.pairPrefs,
         batchSettings:       s.batchSettings,
         smartSettings:       s.smartSettings,
+        bakingSettings:      s.bakingSettings,
         snackFeedback:       s.snackFeedback,
         storeColors:         s.storeColors,
         catColors:           s.catColors,
@@ -773,6 +824,7 @@ const useStore = create(
         shopChecks:          s.shopChecks,
         pantry:              s.pantry,
         stock:               s.stock,
+        trustedMeals:        s.trustedMeals,
         stockLog:            s.stockLog,
         cookedBatches:       s.cookedBatches,
         batchTups:           s.batchTups,
@@ -830,7 +882,8 @@ export const selectAllCombos = catalogSelector(['deletedCombos', 'comboOverrides
   }
   for (const c of s.customCombos) {
     const key = 'custom-' + c.id
-    if (!deleted.has(key)) result[key] = { name: c.name, items: c.items, meals: c.meals ?? [], isCustom: true, customId: c.id, ...(c.ownerId && { ownerId: c.ownerId }), ...(c.snack ? { snack: true } : {}), ...(c.snackGenerated ? { snackGenerated: true } : {}), ...(c.scalable ? { scalable: c.scalable } : {}), ...(c.scalableMax != null ? { scalableMax: c.scalableMax } : {}), ...(c.noAove ? { noAove: true } : {}), ...(c.optionalItems ? { optionalItems: c.optionalItems } : {}) }
+    const meals = isBatchLunchDish(key) ? ['comida'] : c.meals ?? []
+    if (!deleted.has(key)) result[key] = { name: c.name, items: c.items, meals, isCustom: true, customId: c.id, ...(c.ownerId && { ownerId: c.ownerId }), ...(c.snack ? { snack: true } : {}), ...(c.snackGenerated ? { snackGenerated: true } : {}), ...(c.scalable ? { scalable: c.scalable } : {}), ...(c.scalableMax != null ? { scalableMax: c.scalableMax } : {}), ...(c.noAove ? { noAove: true } : {}), ...(c.optionalItems ? { optionalItems: c.optionalItems } : {}), ...(c.bakingRecipe ? { bakingRecipe: c.bakingRecipe } : {}), ...(c.recipeSteps ? { recipeSteps: c.recipeSteps } : {}) }
   }
   return result
 })

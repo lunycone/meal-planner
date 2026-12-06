@@ -1,3 +1,4 @@
+import { trustedSignature } from '../../lib/trustedMeals'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import useStore, { selectAllIng, selectAllCombos } from '../../store/useStore'
 import {
@@ -14,6 +15,7 @@ function StoreDot({ ing }) {
 import { storeOf, storeColor } from '../../lib/stores'
 import Icon, { MEAL_ICON } from '../ui/Icon'
 import MicrosCard from './MicrosCard'
+import { BakingRecipe } from './BakingSheet'
 import {
   MEALS, MEAL_LABEL, MEAL_STYLE, PCOS_STYLE, fmtMoney, fmtRange, addDays, mondayOf, dishUsage, DAY_KEYS, DAY_SHORT,
 } from '../../lib/mealplan'
@@ -91,6 +93,9 @@ export default function PlatoSheet({ comboKey = null, onClose }) {
   const updateCustomCombo  = useStore(s => s.updateCustomCombo)
   const removeCustomCombo  = useStore(s => s.removeCustomCombo)
 
+  const trusted = useStore(s => s.trustedMeals ?? {})
+  const trustMeal = useStore(s => s.trustMeal)
+  const untrustMeal = useStore(s => s.untrustMeal)
   const combo = comboKey ? allCombos[comboKey] : null
   const isNew = !combo
   const initial = useMemo(() => ({
@@ -102,6 +107,8 @@ export default function PlatoSheet({ comboKey = null, onClose }) {
   const [hl, setHl] = useState(0)
   const [askClose, setAskClose] = useState(false)
   const [askDelete, setAskDelete] = useState(false)
+  const keepEditingRef = useRef(null)
+  useEffect(() => { if (askClose) keepEditingRef.current?.focus() }, [askClose])
   const addRef = useRef(null)
   const titleRef = useRef(null)
 
@@ -174,7 +181,7 @@ export default function PlatoSheet({ comboKey = null, onClose }) {
     else deleteCombo(comboKey)
     onClose()
   }
-  function tryClose() { if (dirty && !isNew) setAskClose(true); else if (isNew && dirty) setAskClose(true); else onClose() }
+  function tryClose() { if (dirty) setAskClose(true); else onClose() }
 
   useEffect(() => {
     const onKey = e => { if ((e.metaKey || e.ctrlKey) && e.key === 's') { e.preventDefault(); save() } }
@@ -187,14 +194,23 @@ export default function PlatoSheet({ comboKey = null, onClose }) {
   const delta = (a, b, f = v => Math.round(v)) => { const d = f(a) - f(b); return d === 0 ? null : (d > 0 ? '+' : '') + d }
 
   return (
-    <Overlay onClose={tryClose}>
-      <div className="mp-sheet pl-sheet" onClick={e => e.stopPropagation()} role="dialog" aria-label={draft.name || 'New dish'}>
+    <Overlay onClose={askClose ? () => setAskClose(false) : tryClose}>
+      {askClose ? <div className="mp-sheet" role="alertdialog" aria-modal="true" aria-labelledby="dish-close-title" aria-describedby="dish-close-description" onClick={e => e.stopPropagation()} style={{ maxWidth: 460, padding: 28, gap: 18 }}>
+        <h2 id="dish-close-title" style={{ margin: 0 }}>Close without saving?</h2>
+        <p id="dish-close-description">{isNew ? 'This new dish has not been saved yet.' : 'Your changes have not been saved yet.'}</p>
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+          <button type="button" ref={keepEditingRef} className="mp-btn mp-btn-glass" onClick={() => setAskClose(false)}>Keep editing</button>
+          <button type="button" className="mp-btn mp-btn-glass" onClick={onClose}>Discard and close</button>
+          <button type="button" className="mp-btn mp-btn-dark" disabled={!canSave} onClick={save}>Save and close</button>
+        </div>
+      </div> : <div className="mp-sheet pl-sheet" onClick={e => e.stopPropagation()} role="dialog" aria-label={draft.name || 'New dish'}>
         <div className="mp-sheet-head" style={{ paddingBottom: 14 }}>
           <div style={{ display: 'flex', gap: 14, alignItems: 'flex-start', minWidth: 0, flex: 1 }}>
             <span className="mp-bubble" style={{ width: 46, height: 46, background: st.tint, color: st.color, boxShadow: `inset 0 1px 0 #fff, 0 6px 16px ${st.glow}`, transition: 'background .3s, color .3s' }}>
               <Icon name={lead ? MEAL_ICON[lead] : 'plate'} size={21} />
             </span>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10, minWidth: 0, flex: 1 }}>
+              {!isNew && !dirty && <button type="button" className="mp-btn mp-btn-glass" onClick={() => trusted[comboKey]?.signature === trustedSignature(combo) ? untrustMeal(comboKey) : trustMeal(comboKey, combo)}>{trusted[comboKey]?.signature === trustedSignature(combo) ? '✓ Trusted · remove' : 'We like this · save to Trusted'}</button>}
               <input ref={titleRef} className="pl-title" value={draft.name} placeholder="Dish name"
                 aria-label="Dish name" onChange={e => setDraft(d => ({ ...d, name: e.target.value }))} />
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
@@ -276,6 +292,8 @@ export default function PlatoSheet({ comboKey = null, onClose }) {
 
           {/* ── Resumen vivo ── */}
           <aside className="pl-summary">
+            {combo?.recipeSteps?.length > 0 && <div className="sw-recipe"><strong>Preparation</strong><ol>{combo.recipeSteps.map((step, i) => <li key={i}>{step}</li>)}</ol></div>}
+            {combo?.bakingRecipe && <BakingRecipe recipe={combo.bakingRecipe} allIng={allIng} />}
             <div className="pl-card">
               <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
                 <span className="mp-num" style={{ fontSize: 34, fontWeight: 700, letterSpacing: '-0.03em' }}>{Math.round(agg.kcal)}</span>
@@ -350,16 +368,7 @@ export default function PlatoSheet({ comboKey = null, onClose }) {
         </div>
 
         <div className="mp-sheet-foot" style={{ justifyContent: 'space-between' }}>
-          {askClose ? (
-            <>
-              <span style={{ fontSize: 13, fontWeight: 600 }}>You have unsaved changes.</span>
-              <span style={{ display: 'flex', gap: 8 }}>
-                <button className="mp-btn mp-btn-glass" onClick={onClose}>Discard</button>
-                <button className="mp-btn mp-btn-glass" onClick={() => setAskClose(false)}>Keep editing</button>
-                <button className="mp-btn mp-btn-dark" disabled={!canSave} onClick={save}>Save</button>
-              </span>
-            </>
-          ) : askDelete ? (
+          {askDelete ? (
             <>
               <span style={{ fontSize: 13, fontWeight: 600 }}>
                 Delete “{combo.name}”?{usedCount > 0 ? ` It's in ${usedCount} planned meals: they will be left empty.` : ''}
@@ -386,7 +395,7 @@ export default function PlatoSheet({ comboKey = null, onClose }) {
             </>
           )}
         </div>
-      </div>
+      </div>}
     </Overlay>
   )
 }
