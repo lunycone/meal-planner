@@ -162,10 +162,6 @@ export default function DishPicker({ weekKey, weekData, dayKey, date, mealType, 
             {sel && (
               <>
                 {idea && generationArgs.persons.length > 1 && <Segmented label="Preview portion" value={previewId} onChange={setPreviewPerson} options={generationArgs.persons.map(p => ({ value: p.id, label: p.name }))} />}
-                {idea && mealType === 'cena' && <figure style={{ margin: 0 }}>
-                  <img key={idea.family} src={`/dinners/${idea.family}.webp`} alt={`Serving inspiration for ${sel.name}`} width="640" height="400" style={{ display: 'block', width: '100%', height: 'auto', aspectRatio: '8 / 5', objectFit: 'cover', borderRadius: 16 }} />
-                  <figcaption className="mp-muted" style={{ fontSize: 10, marginTop: 4 }}>Serving inspiration · AI image</figcaption>
-                </figure>}
                 <span style={{ fontSize: 17, fontWeight: 650, letterSpacing: '-0.02em', lineHeight: 1.25 }}>{sel.name}</span>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8 }}>
                   {[['kcal', Math.round(selAgg.kcal)], ['protein', Math.round(selAgg.prot) + ' g'], ['cost', fmtMoney(selAgg.cost)]].map(([l, v]) => (
@@ -175,7 +171,7 @@ export default function DishPicker({ weekKey, weekData, dayKey, date, mealType, 
                     </div>
                   ))}
                 </div>
-
+                <span className="mp-muted" style={{ fontSize: 11.5 }}>{idea ? (mealType === 'cena' ? `Dinner portion for ${dayName}. Quantities adjust separately on each selected day. Use the listed quantities; extra EVOO can be served as a drizzle.` : 'One breakfast portion for the selected person. Repeated on each selected day.') : 'Base recipe. Lunch and dinner are then adjusted to each person.'}</span>
                 <div style={{ display: 'flex', flexDirection: 'column' }}>
                   {detailItems.map((it, i) => (
                     <div key={i} style={{ display: 'flex', justifyContent: 'space-between', gap: 10, padding: '7px 0', borderTop: i ? '1px solid var(--c-line)' : 0, fontSize: 13 }}>
@@ -220,7 +216,9 @@ export default function DishPicker({ weekKey, weekData, dayKey, date, mealType, 
                 <Segmented label="For" value={who} onChange={setWho} options={whoOptions} />
               </div>
             )}
-
+            {(mealType === 'comida' || mealType === 'cena') && (
+              <span className="mp-muted" style={{ fontSize: 12, maxWidth: 230, lineHeight: 1.4 }}>Lunch and dinner: same dish for everyone; portions adjust to each person.</span>
+            )}
           </div>
           <div style={{ display: 'flex', gap: 8 }}>
             <button className="mp-btn mp-btn-glass" onClick={onClose}>Cancel</button>
