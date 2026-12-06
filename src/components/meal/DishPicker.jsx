@@ -28,6 +28,7 @@ export default function DishPicker({ weekKey, weekData, dayKey, date, mealType, 
   const pcosPerson = people.find(p => p.pcos)
   const tracksPcos = !!pcosPerson && (mealType === 'desayuno' || mealType === 'cena')
 
+  const [quickBreakfasts, setQuickBreakfasts] = useState(false)
   const [q, setQ] = useState('')
   const [sort, setSort] = useState('name')
   const [onlyGreen, setOnlyGreen] = useState(false)
@@ -40,13 +41,14 @@ export default function DishPicker({ weekKey, weekData, dayKey, date, mealType, 
     const s = q.trim().toLowerCase()
     let list = Object.entries(allCombos)
       .filter(([, c]) => (c.meals ?? []).includes(mealType))
+      .filter(([, c]) => !quickBreakfasts || c.quickBreakfast)
       .filter(([, c]) => mealType !== 'cena' || !hasWholeLegumes(c, allIng))
       .map(([key, c]) => ({ key, c, agg: comboAgg(c, allIng), pcos: pcosCarbLevel(c, allIng, mealType) }))
     if (s) list = list.filter(d => d.c.name.toLowerCase().includes(s))
     if (onlyGreen) list = list.filter(d => d.pcos === 'green')
     const by = { name: (a, b) => a.c.name.localeCompare(b.c.name), price: (a, b) => a.agg.cost - b.agg.cost, kcal: (a, b) => b.agg.kcal - a.agg.kcal, prot: (a, b) => b.agg.prot - a.agg.prot }[sort]
     return list.sort(by)
-  }, [allCombos, allIng, mealType, q, sort, onlyGreen])
+  }, [allCombos, allIng, mealType, q, sort, onlyGreen, quickBreakfasts])
 
   const generationArgs = {
     allIng, allCombos, mealType, dayKey, persons: people.filter(p => who === 'all' || p.id === who),
@@ -114,6 +116,10 @@ export default function DishPicker({ weekKey, weekData, dayKey, date, mealType, 
 
         <div className="dp-grid" style={{ flex: 1, minHeight: 0, display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 340px', gap: 16, padding: '0 24px 16px' }}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10, minHeight: 0 }}>
+            {mealType === 'desayuno' && <button type="button" className="mp-btn mp-btn-glass" aria-pressed={quickBreakfasts && !ideasOpen} onClick={() => {
+              setQuickBreakfasts(v => !v); setIdeasOpen(false); setGenerated(null); setOptionals([]); setQ(''); setOnlyGreen(false); setSort('price')
+            }}><Icon name="check" size={14} />{quickBreakfasts ? 'Ver todos los desayunos' : 'Mis 10 desayunos'}</button>}
+            {quickBreakfasts && !ideasOpen && <p className="mp-muted" style={{ fontSize: 12, margin: 0 }}>Cantidades por persona · 10 ml de AOVE incluidos. Pan: 75 g; carne y patata en crudo. Precios y nutrición estimados; puedes editarlos en Ingredientes.</p>}
             {(mealType === 'desayuno' || mealType === 'cena') && <button type="button" className="mp-btn mp-btn-glass" aria-pressed={ideasOpen} onClick={() => { setIdeasOpen(v => !v); setGenerated(null); setOptionals([]) }}>
               <Icon name={ideasOpen ? 'left' : 'sparkle'} size={14} />{ideasOpen ? 'Back to my dishes' : mealType === 'cena' ? 'Quick dinner ideas' : 'Generate breakfast ideas'}
             </button>}

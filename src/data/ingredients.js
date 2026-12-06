@@ -3,7 +3,10 @@
 // Campos kcal:   kc (kcal/100g) · kcu (kcal/ud) · kcml (kcal/ml) · kcs (kcal/plato) · kcf
 // NOTA: legumbres/arroz/pasta en PESO SECO → kcal en seco.
 
+import { BREAKFAST_INGREDIENTS } from './quickBreakfasts'
+
 export const ING = {
+  ...BREAKFAST_INGREDIENTS,
   // BASES
   potato:          { name: 'Potato',              cat: 'base',     per100: 0.093, kc: 77, carb: 17.5,  prot: 2,   fat: 0.1, fib: 2.2, fibSol: 1.0, gi: 80, pack: '50 lb · $21.19',         per: '200g → $0.19' },
   rice:           { cookYield: 2.8, name: 'Rice',               cat: 'base',     per100: 0.18,  kc: 360, carb: 79, prot: 7,   fat: 0.7, fib: 0.4, fibSol: 0.1, gi: 73, pack: '20 kg · $36.69',         per: '75g dry → $0.14' },
